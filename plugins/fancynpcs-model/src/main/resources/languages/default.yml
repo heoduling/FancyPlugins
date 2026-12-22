@@ -29,6 +29,12 @@ messages:
           experimental_header: "FancyNpcsModel experimental features:"
           entry: "{secondaryColor} - {path}: {primaryColor}{value} {secondaryColor}(default: {default})"
     npc:
+      nameplate_y:
+        usage: "Usage: /npc nameplate_y [NPC] [offset|get|reset]"
+        invalid: "{errorColor}Enter a numeric height offset in blocks, e.g. 0.5 or -0.3."
+        current: "The nameplate offset for NPC {primaryColor}{npc}{secondaryColor} is {primaryColor}{offset}{secondaryColor} blocks."
+        set: "Set the nameplate offset for NPC {primaryColor}{npc}{secondaryColor} to {primaryColor}{offset}{secondaryColor} blocks."
+        reset: "Restored automatic nameplate height for NPC {primaryColor}{npc}{secondaryColor}."
       custom_model:
         usage: "/npc custom_model <npc> <model>"
         applied: "Custom model {primaryColor}{model}{secondaryColor} applied to NPC {primaryColor}{npc}{secondaryColor}."

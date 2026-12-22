@@ -1,6 +1,7 @@
 package com.fancyinnovations.fancynpcsmodel.fancynpcshook;
 
 import com.fancyinnovations.fancynpcsmodel.main.FancyNpcsModelPlugin;
+import com.fancyinnovations.fancynpcsmodel.integration.NpcModelSession;
 import de.oliver.fancynpcs.api.Npc;
 import kr.toxicity.model.api.BetterModel;
 import kr.toxicity.model.api.bone.BoneMovement;
@@ -12,11 +13,13 @@ import kr.toxicity.model.api.platform.PlatformPlayer;
 import kr.toxicity.model.api.tracker.DummyTracker;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.joml.Vector3f;
 
 import java.lang.reflect.Method;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Level;
@@ -30,7 +33,7 @@ final class ModelNameplates {
     private final Map<UUID, View> views = new HashMap<>();
     private boolean closed;
 
-    private record View(PlatformPlayer player, ModelNametag tag, String name, PlatformLocation location) {}
+    private record View(PlatformPlayer player, ModelNametag tag, String name, PlatformLocation location, double height) {}
 
     ModelNameplates(Npc npc, DummyTracker tracker, float scale) {
         this.npc = npc;
@@ -38,6 +41,26 @@ final class ModelNameplates {
         anchor = tracker.bones().stream().findFirst().orElse(null);
         this.scale = scale;
         placement = ModelNameplateHeight.cached(tracker.renderer());
+    }
+
+    void refresh() {
+        List<UUID> viewers;
+        synchronized (this) {
+            viewers = List.copyOf(views.keySet());
+        }
+        for (UUID id : viewers) {
+            Player viewer = Bukkit.getPlayer(id);
+            if (viewer == null) continue;
+            if (Bukkit.isOwnedByCurrentRegion(viewer)) refresh(viewer);
+            else viewer.getScheduler().run(FancyNpcsModelPlugin.get(), task -> refresh(viewer), null);
+        }
+    }
+
+    private synchronized void refresh(Player viewer) {
+        View view = views.get(viewer.getUniqueId());
+        if (view != null && NpcModelSession.isActive() && viewer.isOnline() && npc.isShownFor(viewer)) {
+            show(viewer, view.player());
+        }
     }
 
     synchronized void show(Player viewer, PlatformPlayer target) {
@@ -49,8 +72,10 @@ final class ModelNameplates {
             return;
         }
         PlatformLocation location = tracker.location();
+        double height = NameplateYAttribute.offset(npc);
         View previous = views.get(id);
-        if (previous != null && name.equals(previous.name()) && location.equals(previous.location())) return;
+        if (previous != null && name.equals(previous.name()) && location.equals(previous.location())
+                && height == previous.height()) return;
         Component component = NameFormatter.translate(name, viewer);
         if (PlainTextComponentSerializer.plainText().serialize(component).isBlank()) {
             hide(target);
@@ -63,9 +88,9 @@ final class ModelNameplates {
         // BetterModel adds the bone's offset when sending. Place the tag over the model's center and top.
         var offset = anchor.worldPosition(new BonePosition(new Vector3f(), anchor.getGroup().getHitBoxPoint(), id), new BoneMovement());
         var targetPosition = placement.atScale(scale, anchor.rotation());
-        tag.teleport(location.add(targetPosition.x() - offset.x(), targetPosition.y() - offset.y(), targetPosition.z() - offset.z()));
+        tag.teleport(location.add(targetPosition.x() - offset.x(), targetPosition.y() - offset.y() + height, targetPosition.z() - offset.z()));
         tag.send(target);
-        views.put(id, new View(target, tag, name, location));
+        views.put(id, new View(target, tag, name, location, height));
     }
 
     synchronized void hide(PlatformPlayer player) {

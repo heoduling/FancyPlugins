@@ -493,6 +493,11 @@ public class CustomModelAttribute {
         modelTracker.hitboxes.show(player);
     }
 
+    static void refreshNameplates(Npc npc) {
+        ModelTracker model = DUMMY_TRACKERS.get(trackerKey(npc));
+        if (model != null && model.npc == npc) model.names.refresh();
+    }
+
     public static void removeModelFor(Player player, Npc npc) {
         ModelTracker modelTracker = DUMMY_TRACKERS.get(trackerKey(npc));
         if (modelTracker == null) {

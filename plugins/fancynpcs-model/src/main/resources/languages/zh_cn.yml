@@ -29,6 +29,12 @@ messages:
           experimental_header: "FancyNpcsModel 实验性功能："
           entry: "{secondaryColor} - {path}：{primaryColor}{value} {secondaryColor}（默认值：{default}）"
     npc:
+      nameplate_y:
+        usage: "用法：/npc nameplate_y [NPC 名称] [高度偏移|get|reset]"
+        invalid: "{errorColor}高度偏移必须是有效数字，例如 0.5 或 -0.3（单位：方块）。"
+        current: "NPC {primaryColor}{npc}{secondaryColor} 的名牌高度偏移为 {primaryColor}{offset}{secondaryColor} 格。"
+        set: "已将 NPC {primaryColor}{npc}{secondaryColor} 的名牌高度偏移设为 {primaryColor}{offset}{secondaryColor} 格。"
+        reset: "已将 NPC {primaryColor}{npc}{secondaryColor} 的名牌恢复为自动高度。"
       custom_model:
         usage: "用法：/npc custom_model [NPC 名称] [模型名称]"
         applied: "已为 NPC {primaryColor}{npc}{secondaryColor} 设置模型 {primaryColor}{model}{secondaryColor}。"
