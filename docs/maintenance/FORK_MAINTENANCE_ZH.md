@@ -55,6 +55,8 @@
 - `1.1.0+31` 新增 `/npc nameplate_y <NPC> <数字|get|reset>`（权限 `fancynpcsmodel.command.npc.nameplate_y`）。偏移存于 FancyNpcs 的同名属性，按方块叠加在缩放旋转后的名牌世界高度上。仅刷新当前观众的名牌，reset 删除属性，不改模型和点击框。需要支持 NpcExtension 的主插件。
 - `1.1.0+30` 世界卸载时先按原流程移除点击框，再按本次卸载的世界实例清除对应的模型跟踪、名牌与 BetterModel 跟踪器（含无点击框的模型）。拒绝为正在卸载或已失效的世界实例创建跟踪器；不影响其他世界，也不清除 NPC 存档或公开交互设置。
 
+- `1.1.0+32` OP 的 `/fancynpcsmodel public ` 补全当前 NPC 名称，重名时提供内部编号。新挂模型默认沿用普通 NPC 交互，仅对自有点击框声明 NPC 身份。旧版本升级时，已挂模型且没有公开记录的 NPC 保留领地保护（含未加载世界）；首次公开仍需 `public <名称> on`。显式 `off` 恢复领地规则，不是禁用动作。升级保留 `version.yml`、`public-npcs/` 和 `protected-npcs/`。默认公开也适用于后续绑定的任意点击和控制台动作，请继续按 NPC 设置权限。
+
 ## 构建
 
 Windows：

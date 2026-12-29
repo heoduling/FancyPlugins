@@ -30,7 +30,10 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.Plugin;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 public final class NpcModelSession implements ModelSession, Listener {
     private static volatile NpcModelSession current;
@@ -112,8 +115,11 @@ public final class NpcModelSession implements ModelSession, Listener {
     private void finishPublicNpcStartup() {
         var manager = host.getNpcManager();
         if (active && manager.isLoaded() && !model.publicNpcAccess().isUpgradeReady()) {
-            model.finishPublicNpcStartup(manager.getAllNpcs().stream().map(npc -> npc.getData().getId()).toList(),
-                    host.getPlugin().getDataFolder().toPath().resolve("npcs.yml"));
+            Map<String, Boolean> models = new HashMap<>();
+            for (Npc npc : manager.getAllNpcs()) {
+                models.put(npc.getData().getId(), CustomModelAttribute.hasAttribute(npc));
+            }
+            model.finishPublicNpcStartup(Map.copyOf(models), host.getPlugin().getDataFolder().toPath().resolve("npcs.yml"));
         }
     }
 
@@ -153,14 +159,39 @@ public final class NpcModelSession implements ModelSession, Listener {
     }
 
     @Override
+    public List<String> publicNpcNames(String prefix) {
+        if (!active) return List.of();
+        var manager = host.getNpcManager();
+        var npcs = manager.getAllNpcs();
+        Map<String, Integer> counts = new HashMap<>();
+        for (Npc npc : npcs) {
+            counts.merge(npc.getData().getName().toLowerCase(Locale.ROOT), 1, Integer::sum);
+        }
+        return npcs.stream().map(npc -> {
+            String name = npc.getData().getName();
+            // Execution resolves exact IDs before names. Never suggest a name that selects another NPC.
+            if (name.isBlank() || name.contains(" ") || counts.get(name.toLowerCase(Locale.ROOT)) > 1
+                    || findById(name) != null && !name.equals(npc.getData().getId())) {
+                return npc.getData().getId();
+            }
+            return name;
+        }).filter(value -> value.regionMatches(true, 0, prefix, 0, prefix.length()))
+                .sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
+    private Npc findById(String target) {
+        var manager = host.getNpcManager();
+        Npc npc = manager.getNpcById(target);
+        if (npc != null) return npc;
+        String legacyId = PublicNpcAccess.legacyUuidAlias(target);
+        return legacyId == null ? null : manager.getNpcById(legacyId);
+    }
+
+    @Override
     public void publicNpc(CommandSender sender, String target, String mode) {
         if (!active || !sender.isOp()) return;
         var manager = host.getNpcManager();
-        Npc npc = manager.getNpcById(target);
-        if (npc == null) {
-            String legacyId = PublicNpcAccess.legacyUuidAlias(target);
-            if (legacyId != null) npc = manager.getNpcById(legacyId);
-        }
+        Npc npc = findById(target);
         if (npc == null) {
             var matches = manager.getAllNpcs().stream()
                     .filter(n -> n.getData().getName().equalsIgnoreCase(target)).limit(2).toList();
@@ -176,13 +207,13 @@ public final class NpcModelSession implements ModelSession, Listener {
         }
         String id = npc.getData().getId();
         var access = model.publicNpcAccess();
-        if (PublicNpcAccess.legacyUuidAlias(id) != null && !access.isUpgradeReady()) {
+        if (!access.isUpgradeReady()) {
             model.getTranslator().translate("commands.fancynpcsmodel.public.upgrade_pending").withPrefix().send(sender);
             return;
         }
         String name = npc.getData().getName();
         if (mode.equals("status")) {
-            replyPublic(sender, name, access.isPublic(PublicNpcAccess.markerKey(id)) ? "enabled" : "disabled");
+            replyPublic(sender, name, access.status(PublicNpcAccess.markerKey(id)));
             return;
         }
         boolean enabled = mode.equals("on");

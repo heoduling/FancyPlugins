@@ -13,6 +13,7 @@ messages:
         usage: "用法：/fancynpcsmodel public [NPC 名称或内部编号] [on|off|status]"
         ambiguous: "{errorColor}存在同名 NPC，请使用对应的内部编号。"
         upgrade_pending: "{warningColor}正在核对旧版公开设置，请稍后重试。"
+        inherited: "NPC {primaryColor}{npc}{secondaryColor} 的模型交互默认公开，沿用普通 NPC 的权限和冷却。"
         enabled: "已为 NPC {primaryColor}{npc}{secondaryColor} 开启公开模型交互，访客可触发已配置的动作。"
         disabled: "已为 NPC {primaryColor}{npc}{secondaryColor} 关闭公开模型交互，领地规则照常生效。"
         failed: "{errorColor}无法保存 NPC {npc} 的公开交互设置，请检查服务器日志并重试。"

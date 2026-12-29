@@ -13,6 +13,7 @@ messages:
         usage: "Usage: /fancynpcsmodel public [NPC name or internal ID] [on|off|status]"
         ambiguous: "{errorColor}More than one NPC has that name. Use its internal ID."
         upgrade_pending: "{warningColor}The old public access settings are being checked. Please try again shortly."
+        inherited: "Model interaction for NPC {primaryColor}{npc}{secondaryColor} is public by default. NPC permissions and cooldowns still apply."
         enabled: "Public model interaction is enabled for NPC {primaryColor}{npc}{secondaryColor}. Visitors may trigger its configured actions."
         disabled: "Public model interaction is disabled for NPC {primaryColor}{npc}{secondaryColor}. Land protection applies normally."
         failed: "{errorColor}Could not save public interaction for NPC {npc}. Check the server log and try again."

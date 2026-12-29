@@ -309,8 +309,8 @@ public class FancyNpcsModelPlugin extends JavaPlugin implements Listener {
         return publicNpcAccess;
     }
 
-    public void finishPublicNpcStartup(java.util.List<String> npcIds, java.nio.file.Path npcFile) {
-        publicNpcAccess.finishStartup(npcIds, npcFile, versionConfig.getVersion(), metrics::reportPluginVersionUpdated);
+    public void finishPublicNpcStartup(java.util.Map<String, Boolean> models, java.nio.file.Path npcFile) {
+        publicNpcAccess.finishStartup(models, npcFile, versionConfig.getVersion(), metrics::reportPluginVersionUpdated);
     }
 
     public int modelCount() {

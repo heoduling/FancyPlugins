@@ -129,9 +129,15 @@ final class ModelAdminCommand extends BukkitCommand implements PluginIdentifiabl
                     })
                     .filter(name -> name.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
         }
-        if (args.length == 3 && args[0].equalsIgnoreCase("public") && sender.isOp()) {
-            return List.of("on", "off", "status").stream()
-                    .filter(mode -> mode.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+        if (args.length >= 2 && args[0].equalsIgnoreCase("public") && sender.isOp()) {
+            if (args.length == 2) {
+                var session = getPlugin().activeSession();
+                return session == null ? List.of() : session.publicNpcNames(args[1]);
+            }
+            if (args.length == 3) {
+                return List.of("on", "off", "status").stream()
+                        .filter(mode -> mode.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+            }
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("config")) {
             return List.of("show", "reload").stream().filter(name -> sender.hasPermission(PERMISSION + "config." + name))

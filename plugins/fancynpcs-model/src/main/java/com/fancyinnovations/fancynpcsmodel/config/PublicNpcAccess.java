@@ -2,6 +2,7 @@ package com.fancyinnovations.fancynpcsmodel.config;
 
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.nodes.MappingNode;
+import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.ScalarNode;
 
 import java.io.IOException;
@@ -16,7 +17,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -38,8 +38,10 @@ public final class PublicNpcAccess implements AutoCloseable {
     private static final Pattern UUID_MARKER = Pattern.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     private static final Pattern TEXT_MARKER = Pattern.compile("text-[0-9a-f]{64}");
     private final Path directory;
+    private final Path protectedDirectory;
     private final Logger logger;
     private final Set<String> publicMarkers = ConcurrentHashMap.newKeySet();
+    private final Set<String> protectedMarkers = ConcurrentHashMap.newKeySet();
     private final Set<String> removedDuringUpgrade = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean upgradeQueued = new AtomicBoolean();
     private final ThreadPoolExecutor writer = new ThreadPoolExecutor(0, 1, 5, TimeUnit.SECONDS,
@@ -49,27 +51,37 @@ public final class PublicNpcAccess implements AutoCloseable {
 
     public PublicNpcAccess(Path dataFolder, Logger logger) {
         this.directory = dataFolder.resolve("public-npcs").toAbsolutePath().normalize();
+        this.protectedDirectory = directory.resolveSibling("protected-npcs");
         this.logger = logger;
-        if (!Files.isDirectory(directory)) return;
+    }
+
+    private static void readMarkers(Path directory, Set<String> markers) throws IOException {
         try (var files = Files.list(directory)) {
-            files.filter(Files::isRegularFile).map(path -> path.getFileName().toString())
-                    .filter(name -> UUID_MARKER.matcher(name).matches() || TEXT_MARKER.matcher(name).matches())
-                    .forEach(publicMarkers::add);
-        } catch (IOException e) {
-            publicMarkers.clear();
-            logger.log(Level.WARNING, "Could not load public NPCs; access stays disabled", e);
+            for (Path file : files.toList()) {
+                String name = file.getFileName().toString();
+                if (!UUID_MARKER.matcher(name).matches() && !TEXT_MARKER.matcher(name).matches()) continue;
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid NPC marker " + name);
+                markers.add(name);
+            }
+        } catch (NoSuchFileException empty) {
+            // No choices have been stored yet.
         }
     }
 
     public boolean isPublic(String marker) {
-        return !closed && publicMarkers.contains(marker);
+        return !closed && upgradeReady && !protectedMarkers.contains(marker);
+    }
+
+    public String status(String marker) {
+        if (!isPublic(marker)) return "disabled";
+        return publicMarkers.contains(marker) ? "enabled" : "inherited";
     }
 
     public boolean isUpgradeReady() {
         return upgradeReady;
     }
 
-    public void finishStartup(List<String> npcIds, Path npcFile, String version, Consumer<String> onVersionUpdated) {
+    public void finishStartup(Map<String, Boolean> models, Path npcFile, String version, Consumer<String> onVersionUpdated) {
         if (closed || !upgradeQueued.compareAndSet(false, true)) return;
         try {
             writer.execute(() -> {
@@ -83,8 +95,11 @@ public final class PublicNpcAccess implements AutoCloseable {
                         } catch (NoSuchFileException freshInstall) {
                             lastVersion = "N/A";
                         }
-                        // After +24 a leftover legacy file cannot distinguish a missed migration from an OP revocation.
-                        if ("1.1.0+23".equals(lastVersion)) migrateLegacy(npcIds, npcFile);
+                        readMarkers(directory, publicMarkers);
+                        readMarkers(protectedDirectory, protectedMarkers);
+                        if (lastVersion.matches("1\\.1\\.0\\+(?:[0-9]|[12][0-9]|3[01])")) {
+                            preserveExistingModels(models, npcFile, "1.1.0+23".equals(lastVersion));
+                        }
                         if (closed) return;
                         if (!version.equals(lastVersion)) Files.writeString(versionFile, version);
                         upgradeReady = true;
@@ -101,23 +116,46 @@ public final class PublicNpcAccess implements AutoCloseable {
         }
     }
 
-    private void migrateLegacy(List<String> npcIds, Path npcFile) throws IOException {
-        Set<String> known = new HashSet<>(npcIds);
-        // Compose keys only: skipped worlds still count, and Bukkit objects are not deserialized off-thread.
+    private static Node field(Node parent, String name) {
+        if (parent instanceof MappingNode map) {
+            for (var pair : map.getValue()) {
+                if (pair.getKeyNode() instanceof ScalarNode key && name.equals(key.getValue())) return pair.getValueNode();
+            }
+        }
+        return null;
+    }
+
+    private void preserveExistingModels(Map<String, Boolean> models, Path npcFile, boolean legacy) throws IOException {
+        Map<String, Boolean> known = new HashMap<>(models);
+        // Include unloaded worlds without constructing Bukkit objects on the writer thread.
         try (var reader = Files.newBufferedReader(npcFile)) {
-            if (new Yaml().compose(reader) instanceof MappingNode root) {
-                for (var entry : root.getValue()) {
-                    if (entry.getKeyNode() instanceof ScalarNode key && key.getValue().equals("npcs")
-                            && entry.getValueNode() instanceof MappingNode npcs) {
-                        for (var npc : npcs.getValue()) {
-                            if (npc.getKeyNode() instanceof ScalarNode id) known.add(id.getValue());
-                        }
-                    }
+            Node saved = field(new Yaml().compose(reader), "npcs");
+            if (saved instanceof MappingNode npcs) {
+                for (var npc : npcs.getValue()) {
+                    if (!(npc.getKeyNode() instanceof ScalarNode id)) continue;
+                    Node model = field(field(npc.getValueNode(), "attributes"), "custom_model");
+                    boolean bound = model instanceof ScalarNode value && !value.getValue().isBlank()
+                            && !value.getValue().equalsIgnoreCase("@none");
+                    known.merge(id.getValue(), bound, Boolean::logicalOr);
                 }
             }
         } catch (NoSuchFileException noSavedNpcs) {
             // A host with no saved NPCs can still have live registrations.
         }
+        if (legacy) migrateLegacy(known.keySet());
+        // Older versions persisted only "on". Absence on a model may be an explicit revocation.
+        for (var entry : known.entrySet()) {
+            if (closed) return;
+            if (!entry.getValue() || removedDuringUpgrade.contains(entry.getKey())) continue;
+            String key = markerKey(entry.getKey());
+            if (!publicMarkers.contains(key)) {
+                createMarker(protectedDirectory, key);
+                protectedMarkers.add(key);
+            }
+        }
+    }
+
+    private void migrateLegacy(Set<String> known) throws IOException {
         Map<String, List<String>> owners = new HashMap<>();
         for (String id : known) {
             String canonical = UUID_MARKER.matcher(id).matches() ? id : legacyUuidAlias(id);
@@ -168,10 +206,22 @@ public final class PublicNpcAccess implements AutoCloseable {
     }
 
     public CompletableFuture<Void> set(String id, boolean enabled) {
-        return write(markerKey(id), enabled);
+        return write(markerKey(id), enabled ? Choice.ON : Choice.OFF);
     }
 
-    private CompletableFuture<Void> write(String key, boolean enabled) {
+    private enum Choice { ON, OFF, FORGET }
+
+    private static void createMarker(Path directory, String key) throws IOException {
+        Files.createDirectories(directory);
+        Path marker = directory.resolve(key);
+        try {
+            Files.createFile(marker);
+        } catch (FileAlreadyExistsException existing) {
+            if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) throw existing;
+        }
+    }
+
+    private CompletableFuture<Void> write(String key, Choice choice) {
         CompletableFuture<Void> result = new CompletableFuture<>();
         try {
             writer.execute(() -> {
@@ -179,18 +229,22 @@ public final class PublicNpcAccess implements AutoCloseable {
                     // A previous plugin generation may still be returning from its last disk operation.
                     synchronized (directory.toString().intern()) {
                         if (closed) throw new IOException("Public NPC storage is closed");
-                        Path marker = directory.resolve(key);
-                        if (enabled) {
-                            Files.createDirectories(directory);
-                            try {
-                                Files.createFile(marker);
-                            } catch (FileAlreadyExistsException existing) {
-                                if (!Files.isRegularFile(marker)) throw existing;
-                            }
+                        if (choice == Choice.ON) {
+                            createMarker(directory, key);
+                            Files.deleteIfExists(protectedDirectory.resolve(key));
                             publicMarkers.add(key);
+                            protectedMarkers.remove(key);
                         } else {
-                            Files.deleteIfExists(marker);
+                            if (choice == Choice.OFF) {
+                                createMarker(protectedDirectory, key);
+                                protectedMarkers.add(key);
+                            }
+                            Files.deleteIfExists(directory.resolve(key));
                             publicMarkers.remove(key);
+                            if (choice == Choice.FORGET) {
+                                Files.deleteIfExists(protectedDirectory.resolve(key));
+                                protectedMarkers.remove(key);
+                            }
                         }
                     }
                     result.complete(null);
@@ -207,9 +261,9 @@ public final class PublicNpcAccess implements AutoCloseable {
 
     public void forget(String id) {
         String key = markerKey(id);
-        if (!upgradeReady && legacyUuidAlias(id) != null) removedDuringUpgrade.add(id);
+        if (!upgradeReady) removedDuringUpgrade.add(id);
         publicMarkers.remove(key);
-        write(key, false);
+        write(key, Choice.FORGET);
     }
 
     @Override
